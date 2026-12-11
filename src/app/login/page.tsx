@@ -18,7 +18,8 @@ export default async function LoginPage() {
           <input name="password" type="password" required autoComplete="current-password" dir="ltr" className="field" /></label>
         <button className="btn-primary w-full">התחברות</button>
       </ActionForm>
-      <p>אין לך חשבון? <Link href="/register" className="font-semibold underline">הרשמה</Link></p>
+      <p>אין לך חשבון? <Link href="/register" className="inline-block py-2.5 font-semibold underline">הרשמה</Link></p>
+      <p><Link href="/accessibility" className="inline-block py-2.5 underline">הצהרת נגישות</Link></p>
     </div>
   );
 }

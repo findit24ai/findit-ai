@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 let seq = 0;
@@ -152,6 +153,27 @@ test("שני תובעים: פרטים נוספים, העברה לאחראי וה
   await expect(b.getByText("סטטוס: אושרה")).toBeVisible();
   await a.reload();
   await expect(a.getByText("סטטוס: נדחתה")).toBeVisible();
+});
+
+test("נגישות: הצהרה נפתחת במקלדת, דילוג לתוכן מעביר פוקוס, ואין הפרות axe", async ({ page }) => {
+  await page.goto("/login");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "דילוג לתוכן" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main")).toBeFocused();
+
+  const link = page.getByRole("link", { name: "הצהרת נגישות" });
+  for (let i = 0; i < 10 && !(await link.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/accessibility$/);
+  await expect(page.getByRole("heading", { level: 1, name: "הצהרת נגישות" })).toBeVisible();
+
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
 });
 
 test("העוזר: ארנק שחור ליד הספרייה", async ({ browser }) => {

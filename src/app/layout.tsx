@@ -40,7 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {process.env.FINDIT_PROFILE === "demo" && (
           <p className="bg-warn-soft px-4 py-1 text-center text-sm">הדגמה: כל המשתמשים והנתונים בדויים</p>
         )}
-        <main id="main" className="mx-auto max-w-3xl px-4 py-6">{children}</main>
+        <main id="main" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-6 focus:outline-none">{children}</main>
         {user && <BottomNav unread={unread} />}
       </body>
     </html>
