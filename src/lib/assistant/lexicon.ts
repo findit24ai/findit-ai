@@ -45,4 +45,5 @@ export const LOCATION_WORDS: Partial<Record<LocationId, string[]>> = {
   dorms: ["מעונות"],
   parking: ["חניון", "חניה", "חנייה"],
   gate: ["שער", "כניסה"],
+  bus_stop: ["תחנת אוטובוס", "תחנת האוטובוס"],
 };

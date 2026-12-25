@@ -5,8 +5,8 @@ import { redirect } from "next/navigation";
 import { rulesAssistant } from "@/lib/assistant/rules";
 import type { AssistantReply, AssistantState } from "@/lib/assistant/types";
 import { login, register } from "@/lib/auth";
-import { endSession, requireUser, startSession } from "@/lib/auth/session";
-import { CATEGORIES, COLORS, LOCATIONS } from "@/lib/constants";
+import { clientIp, endSession, requireUser, startSession } from "@/lib/auth/session";
+import { CATEGORIES, COLORS, label, LOCATIONS } from "@/lib/constants";
 import { dataPaths, getDb } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import * as claims from "@/lib/services/claims";
@@ -34,7 +34,7 @@ async function guard(fn: () => Promise<FormState | void>): Promise<FormState> {
 
 export async function loginAction(_: FormState, f: FormData) {
   return guard(async () => {
-    const user = await login(getDb(), str(f, "email"), str(f, "password"));
+    const user = await login(getDb(), str(f, "email"), str(f, "password"), await clientIp());
     await startSession(user.id);
     redirect("/");
   });
@@ -73,9 +73,9 @@ export async function saveReportAction(_: FormState, f: FormData) {
     const id = str(f, "id");
     const photo = await photoFrom(f); // לפני השמירה, כדי שתמונה פגומה לא תיצור דיווח כפול
     const report = id
-      ? reports.updateReport(getDb(), user, id, reportFields(f))
-      : reports.createReport(getDb(), user, reportFields(f));
-    if (photo) attachPhoto(getDb(), dataPaths().photos, user, report.id, photo);
+      ? await reports.updateReport(getDb(), user, id, reportFields(f))
+      : await reports.createReport(getDb(), user, reportFields(f));
+    if (photo) await attachPhoto(getDb(), dataPaths().photos, user, report.id, photo);
     const claimFor = str(f, "claimFor");
     if (!id && report.type === "lost" && claimFor) redirect(`/reports/${encodeURIComponent(claimFor)}?lost=${report.id}`);
     redirect(`/reports/${report.id}?saved=1`);
@@ -85,7 +85,7 @@ export async function saveReportAction(_: FormState, f: FormData) {
 export async function cancelReportAction(_: FormState, f: FormData) {
   const user = await requireUser();
   return guard(async () => {
-    reports.cancelReport(getDb(), user, str(f, "id"));
+    await reports.cancelReport(getDb(), user, str(f, "id"));
     redirect("/my");
   });
 }
@@ -93,7 +93,7 @@ export async function cancelReportAction(_: FormState, f: FormData) {
 export async function rateMatchAction(_: FormState, f: FormData) {
   const user = await requireUser();
   return guard(async () => {
-    reports.rateMatch(getDb(), user, str(f, "id"), str(f, "relevant") === "1");
+    await reports.rateMatch(getDb(), user, str(f, "id"), str(f, "relevant") === "1");
     revalidatePath("/reports/[id]", "page");
   });
 }
@@ -101,7 +101,7 @@ export async function rateMatchAction(_: FormState, f: FormData) {
 export async function createClaimAction(_: FormState, f: FormData) {
   const user = await requireUser();
   return guard(async () => {
-    const claim = claims.createClaim(getDb(), user, str(f, "found"), str(f, "lost"), str(f, "details"));
+    const claim = await claims.createClaim(getDb(), user, str(f, "found"), str(f, "lost"), str(f, "details"));
     redirect(`/claims/${claim.id}`);
   });
 }
@@ -112,14 +112,14 @@ export async function claimAction(_: FormState, f: FormData) {
     const id = str(f, "id");
     const db = getDb();
     switch (str(f, "op")) {
-      case "approve": claims.approveClaim(db, user, id); break;
-      case "close": claims.closeClaim(db, user, id); break;
-      case "extra": claims.addExtraDetails(db, user, id, str(f, "text")); break;
-      case "escalate": claims.escalate(db, user, id); break;
-      case "message": claims.sendMessage(db, user, id, str(f, "text")); break;
-      case "handed": claims.markHanded(db, user, id); break;
-      case "received": claims.confirmReceived(db, user, id); break;
-      case "rate": claims.rateClaim(db, user, id, Number(str(f, "score"))); break;
+      case "approve": await claims.approveClaim(db, user, id); break;
+      case "close": await claims.closeClaim(db, user, id); break;
+      case "extra": await claims.addExtraDetails(db, user, id, str(f, "text")); break;
+      case "escalate": await claims.escalate(db, user, id); break;
+      case "message": await claims.sendMessage(db, user, id, str(f, "text")); break;
+      case "handed": await claims.markHanded(db, user, id); break;
+      case "received": await claims.confirmReceived(db, user, id); break;
+      case "rate": await claims.rateClaim(db, user, id, Number(str(f, "score"))); break;
       default: throw new AppError("פעולה לא מוכרת");
     }
     if (user.role === "admin") redirect("/admin");
@@ -131,7 +131,7 @@ export async function openNotificationAction(f: FormData) {
   const user = await requireUser();
   let href = "/notifications";
   try {
-    href = openNotification(getDb(), user, str(f, "id"));
+    href = await openNotification(getDb(), user, str(f, "id"));
   } catch (e) {
     if (!(e instanceof AppError)) throw e;
   }
@@ -140,7 +140,7 @@ export async function openNotificationAction(f: FormData) {
 
 export async function markAllReadAction() {
   const user = await requireUser();
-  markAllRead(getDb(), user);
+  await markAllRead(getDb(), user);
   revalidatePath("/", "layout");
 }
 
@@ -160,14 +160,14 @@ export async function assistantAction(state: AssistantState, message: string): P
     const type = intent === "found" ? "lost" : "found";
     const known = (v?: string) => (v && v !== "unknown" ? v : undefined);
     const broad = result.next === "draft"; // בטיוטה מציגים גם דיווחים דומים חלקית
-    results = reports
+    results = (await reports
       .searchReports(getDb(), user, {
         type, category: draft.category, color: known(draft.color), location: broad ? undefined : known(draft.location),
-      }, 5)
+      }, 5))
       .filter((r) => r.owner_id !== user.id)
       .map((r) => ({
         id: r.id,
-        label: [CATEGORIES[r.category], COLORS[r.color], LOCATIONS[r.location]].join(" · "),
+        label: [label(CATEGORIES, r.category), label(COLORS, r.color), label(LOCATIONS, r.location)].join(" · "),
         description: r.description,
       }));
     if (result.next === "search" && !results.length) {

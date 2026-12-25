@@ -3,5 +3,6 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
-  test: { include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts"] },
+  // בדיקות האינטגרציה רצות מול Neon (DATABASE_URL), ולכן איטיות יותר מ-SQLite מקומי.
+  test: { include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
 });

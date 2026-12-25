@@ -6,7 +6,7 @@ import { markAllReadAction, openNotificationAction } from "../actions";
 
 export default async function Notifications() {
   const user = await requireUser();
-  const items = listNotifications(getDb(), user);
+  const items = await listNotifications(getDb(), user);
   return (
     <div className="space-y-4">
       <h1>התראות</h1>

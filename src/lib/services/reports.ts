@@ -43,8 +43,8 @@ export function parseReport(input: unknown) {
   return parsed.data;
 }
 
-export function findReport(db: Db, id: string): Report {
-  const report = db.prepare("SELECT * FROM reports WHERE id = ?").get(id) as Report | undefined;
+export async function findReport(db: Db, id: string): Promise<Report> {
+  const report = await db.prepare("SELECT * FROM reports WHERE id = ?").get<Report>(id);
   if (!report) throw new NotFound();
   return report;
 }
@@ -59,79 +59,79 @@ const TRANSITIONS: Record<ReportStatus, ReportStatus[]> = {
 };
 
 /** הדרך היחידה לשנות סטטוס דיווח. לשימוש שכבת השירותים בלבד. */
-export function setStatus(db: Db, id: string, to: ReportStatus) {
-  const { status: from } = findReport(db, id);
+export async function setStatus(db: Db, id: string, to: ReportStatus) {
+  const { status: from } = await findReport(db, id);
   if (from === to) return;
   if (!TRANSITIONS[from].includes(to)) throw new AppError("הפעולה אינה אפשרית בסטטוס הנוכחי");
   const at = now();
-  db.prepare("UPDATE reports SET status = ?, updated_at = ? WHERE id = ?").run(to, at, id);
-  db.prepare("INSERT INTO status_events VALUES (?,?,?,?,?)").run(newId(), id, from, to, at);
-  if (to === "open") refreshMatches(db, findReport(db, id));
+  await db.prepare("UPDATE reports SET status = ?, updated_at = ? WHERE id = ?").run(to, at, id);
+  await db.prepare("INSERT INTO status_events VALUES (?,?,?,?,?)").run(newId(), id, from, to, at);
+  if (to === "open") await refreshMatches(db, await findReport(db, id));
 }
 
-export function createReport(db: Db, actor: Actor, input: unknown): Report {
+export async function createReport(db: Db, actor: Actor, input: unknown): Promise<Report> {
   const r = parseReport(input);
-  return write(db, () => {
+  return write(db, async () => {
     const id = newId();
     const at = now();
-    db.prepare(
+    await db.prepare(
       `INSERT INTO reports (id,owner_id,type,category,color,description,location,date,status,created_at,updated_at)
        VALUES (?,?,?,?,?,?,?,?,'open',?,?)`,
     ).run(id, actor.id, r.type, r.category, r.color, r.description, r.location, r.date, at, at);
-    db.prepare("INSERT INTO status_events VALUES (?,?,NULL,'open',?)").run(newId(), id, at);
-    const report = findReport(db, id);
-    refreshMatches(db, report);
+    await db.prepare("INSERT INTO status_events VALUES (?,?,NULL,'open',?)").run(newId(), id, at);
+    const report = await findReport(db, id);
+    await refreshMatches(db, report);
     return report;
   });
 }
 
-export function updateReport(db: Db, actor: Actor, id: string, input: unknown): Report {
-  return write(db, () => {
-    const current = ownOpenReport(db, actor, id);
+export async function updateReport(db: Db, actor: Actor, id: string, input: unknown): Promise<Report> {
+  return write(db, async () => {
+    const current = await ownOpenReport(db, actor, id);
     const r = parseReport({ ...(input as object), type: current.type });
-    db.prepare(
+    await db.prepare(
       "UPDATE reports SET category=?, color=?, description=?, location=?, date=?, updated_at=? WHERE id=?",
     ).run(r.category, r.color, r.description, r.location, r.date, now(), id);
-    const report = findReport(db, id);
-    refreshMatches(db, report);
+    const report = await findReport(db, id);
+    await refreshMatches(db, report);
     return report;
   });
 }
 
-export function cancelReport(db: Db, actor: Actor, id: string) {
-  write(db, () => {
-    ownOpenReport(db, actor, id);
-    setStatus(db, id, "cancelled");
+export async function cancelReport(db: Db, actor: Actor, id: string) {
+  await write(db, async () => {
+    await ownOpenReport(db, actor, id);
+    await setStatus(db, id, "cancelled");
   });
 }
 
-export function ownOpenReport(db: Db, actor: Actor, id: string) {
-  const report = findReport(db, id);
+export async function ownOpenReport(db: Db, actor: Actor, id: string) {
+  const report = await findReport(db, id);
   if (report.owner_id !== actor.id) throw new NotFound();
   if (report.status !== "open") throw new AppError("ניתן לשנות רק דיווח פתוח");
   return report;
 }
 
-function refreshMatches(db: Db, report: Report) {
+async function refreshMatches(db: Db, report: Report) {
   const opposite: ReportType = report.type === "lost" ? "found" : "lost";
   const mine = report.type === "lost" ? "lost_id" : "found_id";
-  db.prepare(`UPDATE matches SET active = 0 WHERE ${mine} = ?`).run(report.id);
-  const candidates = db
+  await db.prepare(`UPDATE matches SET active = 0 WHERE ${mine} = ?`).run(report.id);
+  const candidates = await db
     .prepare("SELECT * FROM reports WHERE type=? AND status='open' AND category=? AND owner_id<>?")
-    .all(opposite, report.category, report.owner_id) as Report[];
+    .all<Report>(opposite, report.category, report.owner_id);
 
   for (const other of candidates) {
     const [lost, found] = report.type === "lost" ? [report, other] : [other, report];
     const score = matchScore(lost, found);
     if (score < MATCH_THRESHOLD) continue;
-    const updated = db
+    const updated = await db
       .prepare("UPDATE matches SET active=1, score=? WHERE lost_id=? AND found_id=?")
       .run(score, lost.id, found.id);
     if (updated.changes) continue; // התראה נשלחת פעם אחת לכל זוג
-    db.prepare(
+    await db.prepare(
       "INSERT INTO matches (id,lost_id,found_id,score,created_at) VALUES (?,?,?,?,?)",
     ).run(newId(), lost.id, found.id, score, now());
-    notify(
+    await notify(
       db, lost.owner_id,
       "נמצא פריט שעשוי להתאים לחפץ שאיבדת. אפשר לצפות בפרטים ולהמשיך לתהליך האימות.",
       `/reports/${found.id}?lost=${lost.id}`,
@@ -143,7 +143,7 @@ export type Filters = {
   q?: string; type?: string; category?: string; color?: string; location?: string; from?: string; to?: string;
 };
 
-export function searchReports(db: Db, _actor: Actor, f: Filters, limit = 60): Report[] {
+export async function searchReports(db: Db, _actor: Actor, f: Filters, limit = 60): Promise<Report[]> {
   const where = ["status IN ('open','verifying')"];
   const args: string[] = [];
   for (const key of ["type", "category", "color", "location"] as const) {
@@ -152,26 +152,26 @@ export function searchReports(db: Db, _actor: Actor, f: Filters, limit = 60): Re
   if (f.from) { where.push("date >= ?"); args.push(f.from); }
   if (f.to) { where.push("date <= ?"); args.push(f.to); }
   for (const word of (f.q ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 8)) {
-    where.push("description LIKE ? ESCAPE '\\'");
+    where.push("description ILIKE ? ESCAPE '\\'");
     args.push(`%${word.replace(/[\\%_]/g, "\\$&")}%`);
   }
   return db
     .prepare(`SELECT * FROM reports WHERE ${where.join(" AND ")} ORDER BY date DESC, created_at DESC LIMIT ?`)
-    .all(...args, limit) as Report[];
+    .all<Report>(...args, limit);
 }
 
-export function myReports(db: Db, actor: Actor): Report[] {
+export async function myReports(db: Db, actor: Actor): Promise<Report[]> {
   return db
     .prepare("SELECT * FROM reports WHERE owner_id = ? ORDER BY created_at DESC")
-    .all(actor.id) as Report[];
+    .all<Report>(actor.id);
 }
 
 /** דיווח שבוטל או הוחזר גלוי רק לבעליו ולצדדים בתביעה עליו. */
-export function viewReport(db: Db, actor: Actor, id: string): Report {
-  const report = findReport(db, id);
+export async function viewReport(db: Db, actor: Actor, id: string): Promise<Report> {
+  const report = await findReport(db, id);
   if (report.status !== "cancelled" && report.status !== "returned") return report;
   if (report.owner_id === actor.id) return report;
-  const party = db
+  const party = await db
     .prepare(
       `SELECT 1 FROM claims c JOIN reports f ON f.id = c.found_id
        WHERE (c.lost_id = ? OR c.found_id = ?) AND (c.claimant_id = ? OR f.owner_id = ?)`,
@@ -184,20 +184,21 @@ export function viewReport(db: Db, actor: Actor, id: string): Report {
 export type MatchView = Match & { other: Report };
 
 /** התאמות פעילות לדיווח של המשתמש. */
-export function matchesFor(db: Db, actor: Actor, reportId: string): MatchView[] {
-  const report = findReport(db, reportId);
+export async function matchesFor(db: Db, actor: Actor, reportId: string): Promise<MatchView[]> {
+  const report = await findReport(db, reportId);
   if (report.owner_id !== actor.id) throw new NotFound();
   const [mine, theirs] = report.type === "lost" ? ["lost_id", "found_id"] : ["found_id", "lost_id"];
-  const rows = db
+  const rows = await db
     .prepare(`SELECT * FROM matches WHERE ${mine} = ? AND active = 1 ORDER BY score DESC`)
-    .all(reportId) as (Match & Record<string, string>)[];
-  return rows
-    .map((m) => ({ ...m, other: findReport(db, m[theirs]) }))
+    .all<Match & Record<string, string>>(reportId);
+  const views: MatchView[] = [];
+  for (const m of rows) views.push({ ...m, other: await findReport(db, m[theirs]) });
+  return views
     .filter((m) => m.other.status === "open" || m.other.status === "verifying");
 }
 
-export function rateMatch(db: Db, actor: Actor, matchId: string, relevant: boolean) {
-  const result = db
+export async function rateMatch(db: Db, actor: Actor, matchId: string, relevant: boolean) {
+  const result = await db
     .prepare(
       `UPDATE matches SET relevant = ? WHERE id = ?
        AND lost_id IN (SELECT id FROM reports WHERE owner_id = ?)`,

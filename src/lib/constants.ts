@@ -45,6 +45,7 @@ export const LOCATIONS = {
   dorms: "מעונות",
   parking: "חניון",
   gate: "שער הכניסה",
+  bus_stop: "תחנת אוטובוס",
   unknown: "לא ידוע",
 } as const;
 
@@ -56,6 +57,7 @@ const NEARBY_PAIRS: [LocationId, LocationId][] = [
   ["science", "labs"],
   ["main", "auditorium"],
   ["gate", "parking"],
+  ["gate", "bus_stop"],
   ["dorms", "gym"],
 ];
 
@@ -92,4 +94,13 @@ export function isNearby(a: LocationId, b: LocationId) {
 
 export function ids<T extends Record<string, string>>(record: T) {
   return Object.keys(record) as [keyof T & string, ...(keyof T & string)[]];
+}
+
+/**
+ * תווית בעברית לקוד מתוך טבלת תוויות. ערך שאינו בטבלה (למשל נתונים שהוכנסו מחוץ לאפליקציה)
+ * מוצג כמו שהוא, ולא כ-"undefined". ערך ריק מוצג כ"לא ידוע".
+ */
+export function label(table: Record<string, string>, key: string | null | undefined): string {
+  if (!key) return "לא ידוע";
+  return Object.hasOwn(table, key) ? table[key] : key;
 }

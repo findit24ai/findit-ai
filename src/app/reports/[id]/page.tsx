@@ -3,7 +3,7 @@ import { cancelReportAction, createClaimAction, rateMatchAction } from "@/app/ac
 import { ActionForm } from "@/components/ActionForm";
 import { ReportCard } from "@/components/ReportCard";
 import { requireUser } from "@/lib/auth/session";
-import { CATEGORIES, CLAIM_STATUSES, COLORS, LOCATIONS } from "@/lib/constants";
+import { CATEGORIES, CLAIM_STATUSES, COLORS, label, LOCATIONS } from "@/lib/constants";
 import { getDb } from "@/lib/db";
 import { orNotFound } from "@/lib/page";
 import { claimsOnFound, myClaimOn, myClaims } from "@/lib/services/claims";
@@ -21,17 +21,20 @@ export default async function ReportPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { lost, saved } = await searchParams;
   const db = getDb();
-  const report = orNotFound(() => viewReport(db, user, id));
+  const report = await orNotFound(() => viewReport(db, user, id));
   const mine = report.owner_id === user.id;
-  const photo = visiblePhotoId(db, user, id);
-  const matches = mine ? matchesFor(db, user, id) : [];
+  const photo = await visiblePhotoId(db, user, id);
+  const matches = mine ? await matchesFor(db, user, id) : [];
   const claims = report.type === "found"
-    ? claimsOnFound(db, user, id)
-    : mine ? myClaims(db, user).filter((c) => c.lost_id === id) : [];
+    ? await claimsOnFound(db, user, id)
+    : mine ? (await myClaims(db, user)).filter((c) => c.lost_id === id) : [];
+  const canClaim = !mine && report.type === "found" && (report.status === "open" || report.status === "verifying");
+  const existingClaim = canClaim ? await myClaimOn(db, user, id) : null;
+  const openLosts = canClaim ? (await myReports(db, user)).filter((r) => r.type === "lost" && r.status === "open") : [];
 
   return (
     <div className="space-y-6">
-      <h1>{CATEGORIES[report.category]}{report.color !== "unknown" && `, ${COLORS[report.color]}`}</h1>
+      <h1>{label(CATEGORIES, report.category)}{report.color !== "unknown" && `, ${label(COLORS, report.color)}`}</h1>
       {saved && <p role="status" className="rounded-lg bg-brand-soft p-3 font-semibold">הדיווח נשמר. {matches.length ? "יש התאמות אפשריות למטה." : "נעדכן כשתימצא התאמה."}</p>}
       <ReportCard report={report}>
         {photo && (
@@ -82,11 +85,11 @@ export default async function ReportPage({ params, searchParams }: Props) {
         </section>
       )}
 
-      {!mine && report.type === "found" && (report.status === "open" || report.status === "verifying") && (
+      {canClaim && (
         <ClaimBox
           found={report} selected={lost}
-          existing={myClaimOn(db, user, id)?.id}
-          losts={myReports(db, user).filter((r) => r.type === "lost" && r.status === "open")}
+          existing={existingClaim?.id}
+          losts={openLosts}
         />
       )}
       {!mine && report.type === "lost" && report.status === "open" && (
@@ -115,7 +118,7 @@ function ClaimBox({ found, losts, selected, existing }: { found: Report; losts: 
         <span className="mb-1 block font-semibold">הדיווח שלך על האובדן</span>
         <select name="lost" required defaultValue={losts.some((l) => l.id === selected) ? selected : losts[0].id} className="field">
           {losts.map((l) => (
-            <option key={l.id} value={l.id}>{CATEGORIES[l.category]}, {LOCATIONS[l.location]}, {formatDate(l.date)}</option>
+            <option key={l.id} value={l.id}>{label(CATEGORIES, l.category)}, {label(LOCATIONS, l.location)}, {formatDate(l.date)}</option>
           ))}
         </select>
       </label>

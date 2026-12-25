@@ -14,7 +14,7 @@ export default async function RegisterPage() {
           <input name="display_name" required minLength={2} maxLength={40} autoComplete="nickname" className="field" /></label>
         <label className="block"><span className="mb-1 block font-semibold">דוא״ל (לא יוצג לאחרים)</span>
           <input name="email" type="email" required autoComplete="email" dir="ltr" className="field" /></label>
-        <label className="block"><span className="mb-1 block font-semibold">סיסמה (לפחות 8 תווים)</span>
+        <label className="block"><span className="mb-1 block font-semibold">סיסמה (לפחות 8 תווים, אותיות וספרות)</span>
           <input name="password" type="password" required minLength={8} autoComplete="new-password" dir="ltr" className="field" /></label>
         <label className="flex items-start gap-2">
           <input name="consent" type="checkbox" required className="mt-1 size-5" />

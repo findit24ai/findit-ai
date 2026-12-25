@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
-  const unread = user ? unreadCount(getDb(), user) : 0;
+  const unread = user ? await unreadCount(getDb(), user) : 0;
   return (
     <html lang="he" dir="rtl">
       <body className={user ? "pb-24" : ""}>

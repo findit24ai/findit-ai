@@ -1,17 +1,31 @@
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   display_name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student','admin')),
   created_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (lower(email));
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at TEXT NOT NULL
 );
+-- עמודות שנוספו בהמשך; ADD COLUMN IF NOT EXISTS לא נוגע בנתונים קיימים
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TEXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_used_at TEXT;
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+-- ניסיונות התחברות להגבלת קצב (נמחקים אחרי יום)
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  ip TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_attempts_email ON login_attempts(email, created_at);
+CREATE INDEX IF NOT EXISTS login_attempts_ip ON login_attempts(ip, created_at);
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL REFERENCES users(id),

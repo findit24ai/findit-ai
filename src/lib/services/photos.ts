@@ -23,48 +23,48 @@ export async function preparePhoto(data: Buffer): Promise<Buffer> {
 }
 
 /** data חייב להגיע מ-preparePhoto. */
-export function attachPhoto(db: Db, dir: string, actor: Actor, reportId: string, data: Buffer) {
-  ownOpenReport(db, actor, reportId);
+export async function attachPhoto(db: Db, dir: string, actor: Actor, reportId: string, data: Buffer) {
+  await ownOpenReport(db, actor, reportId);
   fs.mkdirSync(dir, { recursive: true });
   const id = newId();
   const filename = `${id}.webp`;
   fs.writeFileSync(path.join(dir, filename), data);
-  const old = write(db, () => {
-    ownOpenReport(db, actor, reportId);
-    const previous = db.prepare("DELETE FROM report_photos WHERE report_id=? RETURNING *").get(reportId) as Photo | undefined;
-    db.prepare("INSERT INTO report_photos VALUES (?,?,?,?)").run(id, reportId, filename, "image/webp");
+  const old = await write(db, async () => {
+    await ownOpenReport(db, actor, reportId);
+    const previous = await db.prepare("DELETE FROM report_photos WHERE report_id=? RETURNING *").get<Photo>(reportId);
+    await db.prepare("INSERT INTO report_photos VALUES (?,?,?,?)").run(id, reportId, filename, "image/webp");
     return previous;
   });
   if (old) fs.rmSync(path.join(dir, old.filename), { force: true });
 }
 
-function mayView(db: Db, actor: Actor, reportId: string) {
-  const report = findReport(db, reportId);
+async function mayView(db: Db, actor: Actor, reportId: string) {
+  const report = await findReport(db, reportId);
   if (report.owner_id === actor.id) return true;
   if (report.type === "found") {
     if (actor.role === "admin" && report.status === "suspended") return true;
-    return !!db
+    return !!await db
       .prepare("SELECT 1 FROM claims WHERE found_id=? AND claimant_id=? AND status IN ('approved','completed')")
       .get(reportId, actor.id);
   }
-  return !!db
+  return !!await db
     .prepare(
       `SELECT 1 FROM claims c JOIN reports f ON f.id = c.found_id
        WHERE c.lost_id = ? AND c.status NOT IN ('rejected','withdrawn')
-       AND (f.owner_id = ? OR (? = 'admin' AND f.status = 'suspended'))`,
+       AND (f.owner_id = ? OR (?::text = 'admin' AND f.status = 'suspended'))`,
     )
     .get(reportId, actor.id, actor.role);
 }
 
 /** מזהה התמונה של הדיווח, רק אם המשתמש רשאי לראותה. */
-export function visiblePhotoId(db: Db, actor: Actor, reportId: string): string | null {
-  if (!mayView(db, actor, reportId)) return null;
-  const row = db.prepare("SELECT id FROM report_photos WHERE report_id=?").get(reportId) as { id: string } | undefined;
+export async function visiblePhotoId(db: Db, actor: Actor, reportId: string): Promise<string | null> {
+  if (!(await mayView(db, actor, reportId))) return null;
+  const row = await db.prepare("SELECT id FROM report_photos WHERE report_id=?").get<{ id: string }>(reportId);
   return row?.id ?? null;
 }
 
-export function readPhoto(db: Db, dir: string, actor: Actor, photoId: string) {
-  const photo = db.prepare("SELECT * FROM report_photos WHERE id=?").get(photoId) as Photo | undefined;
-  if (!photo || !mayView(db, actor, photo.report_id)) throw new NotFound();
+export async function readPhoto(db: Db, dir: string, actor: Actor, photoId: string) {
+  const photo = await db.prepare("SELECT * FROM report_photos WHERE id=?").get<Photo>(photoId);
+  if (!photo || !(await mayView(db, actor, photo.report_id))) throw new NotFound();
   return { data: fs.readFileSync(path.join(dir, photo.filename)), mime: photo.mime };
 }

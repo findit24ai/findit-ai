@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
 import { NotFound } from "./errors";
 
-export function orNotFound<T>(fn: () => T): T {
+export async function orNotFound<T>(fn: () => Promise<T>): Promise<T> {
   try {
-    return fn();
+    return await fn();
   } catch (e) {
     if (e instanceof NotFound) notFound();
     throw e;

@@ -14,10 +14,10 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
   const user = await requireUser();
   const { id } = await params;
   const db = getDb();
-  const { claim, found, lost, role, messages, rating } = orNotFound(() => viewClaim(db, user, id));
-  const rivals = claimsOnFound(db, user, found.id).filter((c) => c.id !== id && c.status === "disputed");
-  const foundPhoto = visiblePhotoId(db, user, found.id);
-  const lostPhoto = visiblePhotoId(db, user, lost.id);
+  const { claim, found, lost, role, messages, rating } = await orNotFound(() => viewClaim(db, user, id));
+  const rivals = (await claimsOnFound(db, user, found.id)).filter((c) => c.id !== id && c.status === "disputed");
+  const foundPhoto = await visiblePhotoId(db, user, found.id);
+  const lostPhoto = await visiblePhotoId(db, user, lost.id);
 
   const judge = role === "admin" || (role === "finder" && found.status === "verifying");
   const undecided = claim.status === "pending" || claim.status === "disputed";

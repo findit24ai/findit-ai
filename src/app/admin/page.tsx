@@ -1,18 +1,17 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ReportCard } from "@/components/ReportCard";
-import { requireUser } from "@/lib/auth/session";
+import { requireAdmin } from "@/lib/auth/session";
 import { CLAIM_STATUSES } from "@/lib/constants";
 import { getDb } from "@/lib/db";
 import { metrics, suspendedReports } from "@/lib/services/admin";
 import { claimsOnFound } from "@/lib/services/claims";
 
 export default async function Admin() {
-  const user = await requireUser();
-  if (user.role !== "admin") notFound();
+  const user = await requireAdmin();
   const db = getDb();
-  const m = metrics(db, user);
-  const suspended = suspendedReports(db, user);
+  const m = await metrics(db, user);
+  const suspended = await suspendedReports(db, user);
+  const claimsBy = new Map(await Promise.all(suspended.map(async (r) => [r.id, await claimsOnFound(db, user, r.id)] as const)));
   const pct = (v: number | null) => (v === null ? "אין נתונים" : `${v}%`);
   const rows: [string, string, string][] = [
     ["שיעור החזרה (מדיווחי אובדן)", pct(m.returnRate), "50%"],
@@ -32,7 +31,7 @@ export default async function Admin() {
         {suspended.map((r) => (
           <ReportCard key={r.id} report={r}>
             <ul className="mt-3 space-y-2">
-              {claimsOnFound(db, user, r.id).map((c, i) => (
+              {(claimsBy.get(r.id) ?? []).map((c, i) => (
                 <li key={c.id}><Link href={`/claims/${c.id}`} className="btn-plain w-full">תביעה {i + 1}: {CLAIM_STATUSES[c.status]}</Link></li>
               ))}
             </ul>

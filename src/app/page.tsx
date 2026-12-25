@@ -6,7 +6,7 @@ import { searchReports } from "@/lib/services/reports";
 
 export default async function Home() {
   const user = await requireUser();
-  const latest = searchReports(getDb(), user, { type: "found" }, 5);
+  const latest = await searchReports(getDb(), user, { type: "found" }, 5);
   return (
     <div className="space-y-6">
       <h1>שלום {user.display_name}, מה קרה?</h1>

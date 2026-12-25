@@ -1,5 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+
+/** לוחץ על כפתור של פעולת שרת ומחכה לתשובה, לפני reload או מעבר דף שהיו מבטלים אותה. */
+async function act(page: Page, button: Locator) {
+  await Promise.all([page.waitForResponse((r) => r.request().method() === "POST"), button.click()]);
+}
 
 let seq = 0;
 async function user(browser: Browser, name: string): Promise<Page> {
@@ -7,7 +12,7 @@ async function user(browser: Browser, name: string): Promise<Page> {
   await page.goto("/register");
   await page.getByLabel("שם תצוגה").fill(name);
   await page.getByLabel(/דוא״ל/).fill(`${name}-${Date.now()}-${seq++}@e2e.example`);
-  await page.getByLabel(/סיסמה/).fill("password123");
+  await page.getByLabel(/סיסמה/).fill("Campus-pass-42");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "יצירת חשבון" }).click();
   await expect(page.getByRole("heading", { name: /שלום/ })).toBeVisible();
@@ -18,7 +23,7 @@ async function adminPage(browser: Browser) {
   const page = await (await browser.newContext()).newPage();
   await page.goto("/login");
   await page.getByLabel("דוא״ל").fill("admin@e2e.example");
-  await page.getByLabel("סיסמה").fill("admin1234");
+  await page.getByLabel("סיסמה").fill("E2e-admin-2026");
   await page.getByRole("button", { name: "התחברות" }).click();
   await expect(page.getByRole("heading", { name: /שלום/ })).toBeVisible();
   return page;
@@ -104,11 +109,11 @@ test("תהליך מלא: תביעה, הרשאות לתמונה, הודעות, מ
   await owner.reload();
   expect((await owner.request.get(photo!)).status()).toBe(200);
   await owner.getByLabel("הודעה חדשה").fill("ניפגש בכניסה לספרייה ב-12?");
-  await owner.getByRole("button", { name: "שליחה" }).click();
+  await act(owner, owner.getByRole("button", { name: "שליחה" }));
   await finder.reload();
   await expect(finder.getByText("ניפגש בכניסה לספרייה ב-12?")).toBeVisible();
   finder.once("dialog", (d) => d.accept());
-  await finder.getByRole("button", { name: "מסרתי את החפץ" }).click();
+  await act(finder, finder.getByRole("button", { name: "מסרתי את החפץ" }));
   await owner.reload();
   await owner.getByRole("button", { name: "קיבלתי את החפץ" }).click();
   await expect(owner.getByText("סטטוס: החפץ הוחזר")).toBeVisible();
@@ -128,16 +133,16 @@ test("שני תובעים: פרטים נוספים, העברה לאחראי וה
     await report(page, "lost", bag);
     await page.goto(`/reports/${foundId}`);
     await page.getByLabel(/סימנים מזהים/).fill(detail);
-    await page.getByRole("button", { name: "שליחת תביעת בעלות" }).click();
+    await act(page, page.getByRole("button", { name: "שליחת תביעת בעלות" }));
   }
   await expect(b.getByText("סטטוס: במחלוקת")).toBeVisible();
   await b.getByLabel("פרטים מזהים נוספים").fill("בכיס הקדמי מחברת");
-  await b.getByRole("button", { name: "שליחת הפרטים" }).click();
+  await act(b, b.getByRole("button", { name: "שליחת הפרטים" }));
 
   await openFirstNotification(finder, /כמה טוענים/);
   await expect(finder.getByText("ממתינים לפרטים נוספים")).toBeVisible();
   finder.once("dialog", (d) => d.accept());
-  await finder.getByRole("button", { name: /העברה לאחראי/ }).click();
+  await act(finder, finder.getByRole("button", { name: /העברה לאחראי/ }));
   await finder.reload();
   await expect(finder.getByText("ההחזרה מושהית")).toBeVisible();
   await expect(finder.getByRole("button", { name: /אישור/ })).toHaveCount(0);
@@ -191,4 +196,62 @@ test("העוזר: ארנק שחור ליד הספרייה", async ({ browser }) 
   await expect(page.getByLabel("צבע")).toHaveValue("black");
   await page.getByRole("button", { name: "פרסום הדיווח" }).click();
   await expect(page.getByText(/מידת התאמה/)).toBeVisible();
+});
+
+test("אבטחה: דפים מוגנים, הרשאת אחראי, עוגייה, יציאה וחסימת ניסיונות", async ({ browser }) => {
+  // בלי התחברות: כל דף מוגן מעביר להתחברות, ודפים ציבוריים נפתחים
+  const guest = await (await browser.newContext()).newPage();
+  for (const path of ["/", "/my", "/search", "/admin", "/notifications"]) {
+    await guest.goto(path);
+    await expect(guest).toHaveURL(/\/login$/);
+  }
+  await guest.goto("/accessibility");
+  await expect(guest.getByRole("heading", { level: 1, name: "הצהרת נגישות" })).toBeVisible();
+  expect((await guest.request.get("/api/photos/x")).status()).toBe(401);
+
+  // סיסמה חלשה נדחית בהרשמה, עם הודעה נגישה
+  await guest.goto("/register");
+  await guest.getByLabel("שם תצוגה").fill("חלשה");
+  await guest.getByLabel(/דוא״ל/).fill(`weak-${Date.now()}@e2e.example`);
+  await guest.getByLabel(/סיסמה/).fill("password123");
+  await guest.getByRole("checkbox").check();
+  await guest.getByRole("button", { name: "יצירת חשבון" }).click();
+  await expect(guest.locator("main").getByRole("alert")).toContainText("נפוצה");
+
+  // סטודנט: עוגייה HttpOnly, אין גישה לניהול, ויציאה מוחקת את ה-session
+  const email = `secure-${Date.now()}@e2e.example`;
+  await guest.getByLabel(/דוא״ל/).fill(email);
+  await guest.getByLabel(/סיסמה/).fill("Campus-pass-42");
+  await guest.getByRole("button", { name: "יצירת חשבון" }).click();
+  await expect(guest.getByRole("heading", { name: /שלום/ })).toBeVisible();
+  const cookie = (await guest.context().cookies()).find((c) => c.name.endsWith("findit_session"));
+  expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Lax", path: "/" });
+  expect(cookie!.expires).toBeGreaterThan(Date.now() / 1000);
+  expect((await guest.goto("/admin"))?.status()).toBe(404);
+  await expect(guest.getByRole("link", { name: "ניהול" })).toHaveCount(0);
+  await guest.getByRole("button", { name: "יציאה" }).click();
+  await expect(guest).toHaveURL(/\/login$/);
+  await guest.goto("/my");
+  await expect(guest).toHaveURL(/\/login$/);
+  // עוגייה ישנה שהועתקה לא מחזירה את ה-session
+  await guest.context().addCookies([{ ...cookie!, sameSite: "Lax" }]);
+  await guest.goto("/my");
+  await expect(guest).toHaveURL(/\/login$/);
+
+  // 5 ניסיונות שגויים חוסמים את הכתובת, גם כשמזינים אחר כך את הסיסמה הנכונה
+  const tryLogin = async (password: string) => {
+    await guest.getByLabel("דוא״ל").fill(email);
+    await guest.getByLabel("סיסמה").fill(password);
+    await Promise.all([
+      guest.waitForResponse((r) => r.request().method() === "POST"),
+      guest.getByRole("button", { name: "התחברות" }).click(),
+    ]);
+  };
+  for (let i = 0; i < 5; i++) {
+    await tryLogin(`wrong-pass-${i}`);
+    await expect(guest.locator("main").getByRole("alert")).toContainText("שגויים");
+  }
+  await tryLogin("Campus-pass-42");
+  await expect(guest.locator("main").getByRole("alert")).toContainText("יותר מדי ניסיונות");
+  await expect(guest).toHaveURL(/\/login$/);
 });

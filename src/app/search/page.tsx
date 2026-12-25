@@ -12,7 +12,7 @@ export default async function Search({ searchParams }: { searchParams: Promise<R
   const p = await searchParams;
   const f: Filters = {};
   for (const k of KEYS) if (typeof p[k] === "string" && p[k]) f[k] = p[k];
-  const results = searchReports(getDb(), user, f);
+  const results = await searchReports(getDb(), user, f);
   return (
     <div className="space-y-6">
       <h1>חיפוש דיווחים</h1>
